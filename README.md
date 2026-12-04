@@ -18,7 +18,7 @@ api/openapi.yaml     kontrak API
 deploy/              compose untuk dev server kantor
 ```
 
-## Mulai di laptop (butuh Go 1.24+)
+## Mulai di laptop (butuh Go 1.26+)
 
 ```
 go mod tidy        # sekali, lalu commit go.sum

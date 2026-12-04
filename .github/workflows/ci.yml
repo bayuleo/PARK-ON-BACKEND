@@ -41,6 +41,9 @@ jobs:
           go mod tidy
           if ! git diff --quiet -- go.mod go.sum || [ -n "$(git status --porcelain -- go.sum)" ]; then
             echo "::warning::go.mod/go.sum berubah setelah go mod tidy. Jalankan 'go mod tidy' dan commit go.mod + go.sum."
+            echo "----- go.mod -----"; cat go.mod
+            echo "----- go.sum -----"; cat go.sum
+            echo "----- selesai -----"
           fi
 
       - name: gofmt
