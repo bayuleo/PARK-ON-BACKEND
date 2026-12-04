@@ -1,0 +1,93 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: parkon_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      OWNER_URL: postgres://postgres:postgres@localhost:5432/parkon_ci?sslmode=disable
+      PARKON_MIGRATE_DATABASE_URL: postgres://postgres:postgres@localhost:5432/parkon_ci?sslmode=disable
+      PARKON_TEST_DATABASE_URL: postgres://parkon_app:ci@localhost:5432/parkon_ci?sslmode=disable
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: go mod tidy
+        run: |
+          go mod tidy
+          if ! git diff --quiet -- go.mod go.sum || [ -n "$(git status --porcelain -- go.sum)" ]; then
+            echo "::warning::go.mod/go.sum berubah setelah go mod tidy. Jalankan 'go mod tidy' dan commit go.mod + go.sum."
+          fi
+
+      - name: gofmt
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then echo "File belum gofmt:"; echo "$out"; exit 1; fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: batas modul
+        run: ./scripts/check-module-boundaries.sh
+
+      - name: build
+        run: go build ./...
+
+      - name: migrasi up
+        run: go run ./cmd/parkon migrate up
+
+      - name: role aplikasi
+        run: psql "$OWNER_URL" -v ON_ERROR_STOP=1 -v app_password=ci -f db/setup_roles.sql
+
+      - name: uji skema (RLS, idempotensi, append-only)
+        run: psql "$OWNER_URL" -v ON_ERROR_STOP=1 -f db/tests/rls_smoke.sql
+
+      - name: migrasi down lalu up lagi
+        run: |
+          go run ./cmd/parkon migrate down
+          go run ./cmd/parkon migrate up
+          psql "$OWNER_URL" -v ON_ERROR_STOP=1 -v app_password=ci -f db/setup_roles.sql
+
+      - name: go test
+        run: go test -count=1 ./...
+
+      - name: upload go.sum
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: go-sum
+          path: |
+            go.mod
+            go.sum
+          if-no-files-found: ignore
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker build
+        run: docker build --build-arg VERSION=${{ github.sha }} -t parkon:ci .

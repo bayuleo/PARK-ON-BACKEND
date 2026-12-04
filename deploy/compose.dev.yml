@@ -1,0 +1,53 @@
+# API dan worker Park-On di dev server kantor (WSL2, networkingMode=mirrored).
+# PostgreSQL dan Redis sudah berjalan dari ~/parkon-dev/docker-compose.yml, jadi tidak diulang di sini.
+#
+# Pemakaian (dari root repo di dev server):
+#   cp .env.example deploy/.env.dev   # lalu isi password
+#   docker compose -f deploy/compose.dev.yml --env-file deploy/.env.dev up -d --build
+#
+# network_mode host: container memakai jaringan laptop, sehingga PostgreSQL terjangkau di
+# 127.0.0.1:5432 dan API terbuka di port 8080 (sudah diizinkan firewall ParkOnDev untuk 192.168.100.0/24).
+services:
+  # Dijalankan manual, tidak ikut `up`:
+  #   docker compose -f deploy/compose.dev.yml --env-file deploy/.env.dev run --rm migrate
+  migrate:
+    build:
+      context: ..
+      args:
+        VERSION: dev
+    command: ["migrate", "up"]
+    network_mode: host
+    profiles: ["tools"]
+    environment:
+      PARKON_MIGRATE_DATABASE_URL: ${PARKON_MIGRATE_DATABASE_URL}
+
+  api:
+    build:
+      context: ..
+      args:
+        VERSION: dev
+    command: ["api"]
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      PARKON_ENV: dev
+      PARKON_HTTP_ADDR: ":8080"
+      PARKON_DATABASE_URL: ${PARKON_DATABASE_URL}
+      PARKON_REDIS_URL: ${PARKON_REDIS_URL}
+      PARKON_LOG_LEVEL: ${PARKON_LOG_LEVEL:-info}
+    mem_limit: 256m
+
+  worker:
+    build:
+      context: ..
+      args:
+        VERSION: dev
+    command: ["worker"]
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      PARKON_ENV: dev
+      PARKON_DATABASE_URL: ${PARKON_DATABASE_URL}
+      PARKON_REDIS_URL: ${PARKON_REDIS_URL}
+      PARKON_LOG_LEVEL: ${PARKON_LOG_LEVEL:-info}
+    mem_limit: 256m
