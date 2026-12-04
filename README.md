@@ -28,23 +28,16 @@ make build
 
 ## Dev server kantor (192.168.100.37)
 
-Dev server menjalankan PostgreSQL dan Redis dari `~/parkon-dev`. API dan worker dijalankan dengan Docker dari repo ini, jadi Go tidak perlu dipasang di server.
+Dev server menjalankan PostgreSQL dan Redis dari `~/parkon-dev`. API dan worker dijalankan dengan Docker dari repo ini, jadi Go tidak perlu dipasang di server. Dari terminal WSL di laptop server:
 
 ```
-ssh bayuleo@192.168.100.37
-git clone https://github.com/bayuleo/park-on-backend.git ~/park-on-backend
 cd ~/park-on-backend
-cp .env.example deploy/.env.dev      # isi PARKON_APP_PASSWORD dan password user parkon
-set -a; . deploy/.env.dev; set +a
-
-make dev-migrate    # buat schema dan tabel
-make dev-roles      # buat role parkon_app
-make dev-smoke      # uji RLS, idempotensi, append-only
-make dev-up         # jalankan api (port 8080) dan worker
-curl http://192.168.100.37:8080/readyz
+./scripts/dev-server-up.sh
 ```
 
-Nama service PostgreSQL di `~/parkon-dev/docker-compose.yml` diasumsikan `postgres`. Jika berbeda: `make dev-roles PG_SERVICE=<nama>`.
+Script itu membuat `deploy/.env.dev` (password `parkon_app` acak, kredensial pemilik dari `~/parkon-dev/.env`), menjalankan migrasi, membuat role aplikasi, uji skema, lalu menyalakan api (port 8080) dan worker. Aman dijalankan ulang setelah `git pull`.
+
+Perintah lain: `make dev-logs`, `make dev-down`. Cek dari jaringan kantor: `curl http://192.168.100.37:8080/readyz`.
 
 ## CI
 

@@ -8,6 +8,8 @@ SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'parkon_app') AS need_
 \if :need_role
 CREATE ROLE parkon_app LOGIN PASSWORD :'app_password';
 \endif
+-- Selalu samakan password dengan file env saat ini (aman diulang).
+ALTER ROLE parkon_app WITH LOGIN PASSWORD :'app_password';
 
 GRANT USAGE ON SCHEMA app, org, iam, workforce, registry, tariff, wallet, payment,
   parking, ticket, sync, integration, audit TO parkon_app;
