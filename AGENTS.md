@@ -30,6 +30,13 @@ Bahasa dokumentasi dan komentar kode: Indonesia. Nama identifier kode: Inggris.
 - Saat scan UUID ke `string`, cast di SQL (`id::text`) supaya tidak bergantung pada perilaku driver.
 - Routing memakai `http.ServeMux` standar. Jangan menambah framework HTTP tanpa keputusan tertulis.
 
+## Tarif
+
+- Tarif berversi: versi lama tidak pernah diubah atau dihapus; perubahan = versi baru dengan `valid_from` di masa depan atau sekarang (tidak boleh mundur). Versi sebelumnya otomatis berhenti saat versi baru mulai.
+- Sesi memakai versi tarif yang berlaku **saat kendaraan masuk** (`tariff.Resolve(..., enteredAt)`), dan mencatat `tariff_plan_id`.
+- Perhitungan biaya hanya lewat `tariff.Calculate` (fungsi murni, diuji). Jangan menghitung biaya di modul lain.
+- Angka tarif di test adalah contoh, bukan tarif resmi; tarif resmi dari perda/SK tiap daerah.
+
 ## Database
 
 - PostgreSQL 18. Migrasi di `db/migrations`, format goose, tertanam di binary.
