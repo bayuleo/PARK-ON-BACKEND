@@ -72,7 +72,7 @@ jobs:
           psql "$OWNER_URL" -v ON_ERROR_STOP=1 -v app_password=ci -f db/setup_roles.sql
 
       - name: go test
-        run: go test -count=1 -v -run 'TestS1EndToEnd|TestTenantSetting' ./internal/server/... ./internal/platform/db/... && go test -count=1 ./...
+        run: go test -count=1 -v -run 'EndToEnd|TestTenantSetting' ./internal/server/... ./internal/platform/db/... && go test -count=1 ./...
 
 
   docker:

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Park-On Backend API
-  version: 0.2.0
+  version: 0.3.0
   description: |
     Kontrak API backend Park-On (in-house). Spec ini sumber kebenaran: client Flutter
     (app jukir) dan Next.js (web admin) digenerate dari sini, dan handler Go mengikutinya.
@@ -427,6 +427,111 @@ paths:
       responses:
         "200": { description: OK }
 
+  /v1/admin/tariffs:
+    get:
+      tags: [admin]
+      summary: Versi terbaru setiap kode tarif
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/TariffPlan" } } } } } } }
+    post:
+      tags: [admin]
+      summary: Tarif baru, versi 1 (tenant_admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/TariffPlanInput" } } } }
+      responses:
+        "201": { description: Dibuat, content: { application/json: { schema: { $ref: "#/components/schemas/TariffPlan" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /v1/admin/tariffs/{code}/versions:
+    parameters:
+      - { name: code, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [admin]
+      summary: Riwayat versi satu tarif, terbaru dulu
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/TariffPlan" } } } } } } }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [admin]
+      summary: Versi baru (tenant_admin). Versi sebelumnya berhenti tepat saat versi baru berlaku; jenis kendaraan tidak boleh berubah
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/TariffPlanInput" } } } }
+      responses:
+        "201": { description: Dibuat, content: { application/json: { schema: { $ref: "#/components/schemas/TariffPlan" } } } }
+        "404": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /v1/admin/tariffs/quote:
+    post:
+      tags: [admin]
+      summary: Simulasi biaya satu sesi (tarif yang berlaku saat masuk)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [location_id, vehicle_type, entered_at, exited_at]
+              properties:
+                location_id: { type: string, format: uuid }
+                vehicle_type: { type: string, enum: [motor, mobil, truk_bus] }
+                entered_at: { type: string, format: date-time }
+                exited_at: { type: string, format: date-time }
+      responses:
+        "200":
+          description: Tarif yang dipakai dan rincian biaya
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  plan: { $ref: "#/components/schemas/TariffPlan" }
+                  quote:
+                    type: object
+                    properties:
+                      amount: { type: integer, format: int64, description: Rupiah }
+                      scheme: { type: string }
+                      duration_minutes: { type: integer }
+                      grace_applied: { type: boolean }
+                      billable_hours: { type: integer }
+                      full_days: { type: integer }
+                      capped: { type: boolean }
+        "422": { description: "Belum ada tarif untuk lokasi + jenis kendaraan (`tariff_not_configured`)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+
+  /v1/admin/locations/{id}/tariffs:
+    parameters: [{ $ref: "#/components/parameters/ID" }]
+    get:
+      tags: [admin]
+      summary: Riwayat penugasan tarif di lokasi
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/TariffAssignment" } } } } } } }
+    post:
+      tags: [admin]
+      summary: Tetapkan tarif untuk satu jenis kendaraan di lokasi mulai waktu tertentu (tenant_admin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [vehicle_type, plan_code]
+              properties:
+                vehicle_type: { type: string, enum: [motor, mobil, truk_bus] }
+                plan_code: { type: string }
+                valid_from: { type: string, format: date-time, description: Kosong = sekarang; tidak boleh di masa lalu }
+      responses:
+        "201": { description: Ditetapkan, content: { application/json: { schema: { $ref: "#/components/schemas/TariffAssignment" } } } }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+
+  /v1/field/tariffs:
+    get:
+      tags: [field]
+      summary: Tarif yang berlaku sekarang di satu lokasi, semua jenis kendaraan (diunduh app jukir untuk offline)
+      parameters:
+        - { name: location_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: "#/components/schemas/TariffPlan" } } } } } } }
+
 components:
   parameters:
     ID: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -635,3 +740,40 @@ components:
         shift_end: { type: string, example: "14:00" }
         valid_from: { type: string, format: date }
         valid_to: { type: [string, "null"], format: date }
+
+    TariffPlanInput:
+      type: object
+      required: [name, vehicle_type, scheme, base_amount]
+      properties:
+        code: { type: string, example: MOTOR-TJU, description: Wajib saat membuat tarif baru; diabaikan saat membuat versi }
+        name: { type: string }
+        vehicle_type: { type: string, enum: [motor, mobil, truk_bus] }
+        scheme: { type: string, enum: [flat, progressive, period, ticket_qr, lost_ticket] }
+        charge_moment:
+          type: string
+          enum: [tap_in, tap_out, issue]
+          description: "Default per skema: flat/period tap_in, progressive/lost_ticket tap_out, ticket_qr issue"
+        base_amount: { type: integer, format: int64, minimum: 0, description: "Rupiah. Progresif: jam pertama" }
+        next_hour_amount: { type: [integer, "null"], format: int64, description: Hanya progresif, per jam berikutnya }
+        max_daily_amount: { type: [integer, "null"], format: int64, description: Hanya progresif, batas per 24 jam }
+        grace_minutes: { type: integer, minimum: 0, maximum: 120, description: Toleransi putar balik }
+        period_minutes: { type: [integer, "null"], minimum: 1, maximum: 10080, description: Wajib untuk period dan ticket_qr }
+        max_uses: { type: [integer, "null"], minimum: 1, description: Hanya ticket_qr }
+        valid_from: { type: string, format: date-time, description: Kosong = sekarang; tidak boleh di masa lalu }
+
+    TariffPlan:
+      allOf:
+        - $ref: "#/components/schemas/TariffPlanInput"
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            version: { type: integer }
+            valid_to: { type: [string, "null"], format: date-time }
+
+    TariffAssignment:
+      type: object
+      properties:
+        location_id: { type: string, format: uuid }
+        vehicle_type: { type: string }
+        plan_code: { type: string }
+        valid_from: { type: string, format: date-time }
