@@ -1,10 +1,9 @@
 # Build binary parkon, lalu jalankan di image minimal tanpa shell.
 FROM golang:1.26 AS build
 WORKDIR /src
-COPY go.mod go.sum* ./
+COPY go.mod go.sum ./
+RUN go mod download
 COPY . .
-# go.sum belum di-commit pada versi pertama repo; setelah di-commit, baris ini tidak melakukan apa-apa.
-RUN [ -f go.sum ] || go mod tidy
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/parkon ./cmd/parkon
 

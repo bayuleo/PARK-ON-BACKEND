@@ -21,7 +21,7 @@ deploy/              compose untuk dev server kantor
 ## Mulai di laptop (butuh Go 1.26+)
 
 ```
-go mod tidy        # sekali, lalu commit go.sum
+go mod download
 make test
 make build
 ```
