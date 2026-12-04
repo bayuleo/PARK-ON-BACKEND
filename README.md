@@ -37,6 +37,14 @@ cd ~/park-on-backend
 
 Script itu membuat `deploy/.env.dev` (password `parkon_app` acak, kredensial pemilik dari `~/parkon-dev/.env`), menjalankan migrasi, membuat role aplikasi, uji skema, lalu menyalakan api (port 8080) dan worker. Aman dijalankan ulang setelah `git pull`.
 
+**Tenant dan admin pertama** (sekali per tenant). Password diberikan lewat variabel lingkungan supaya tidak masuk riwayat perintah:
+
+```
+read -rs PARKON_BOOTSTRAP_ADMIN_PASSWORD; export PARKON_BOOTSTRAP_ADMIN_PASSWORD
+make dev-bootstrap ARGS='-code KMLG -slug kab-malang -name "Kabupaten Malang" -admin-name Bayu -admin-email bayu@contoh.id'
+unset PARKON_BOOTSTRAP_ADMIN_PASSWORD
+```
+
 Perintah lain: `make dev-logs`, `make dev-down`. Cek dari jaringan kantor: `curl http://192.168.100.37:8080/readyz`.
 
 ## CI

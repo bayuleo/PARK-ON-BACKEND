@@ -7,6 +7,8 @@
 #
 # network_mode host: container memakai jaringan laptop, sehingga PostgreSQL terjangkau di
 # 127.0.0.1:5432 dan API terbuka di port 8080 (sudah diizinkan firewall ParkOnDev untuk 192.168.100.0/24).
+name: parkon
+
 services:
   # Dijalankan manual, tidak ikut `up`:
   #   docker compose -f deploy/compose.dev.yml --env-file deploy/.env.dev run --rm migrate
@@ -14,18 +16,31 @@ services:
     build:
       context: ..
       args:
-        VERSION: dev
+        VERSION: ${PARKON_VERSION:-dev}
     command: ["migrate", "up"]
     network_mode: host
     profiles: ["tools"]
     environment:
       PARKON_MIGRATE_DATABASE_URL: ${PARKON_MIGRATE_DATABASE_URL}
 
+  # Membuat tenant + admin pertama (sekali per tenant), lihat README.
+  bootstrap:
+    build:
+      context: ..
+      args:
+        VERSION: ${PARKON_VERSION:-dev}
+    entrypoint: ["/parkon", "bootstrap-tenant"]
+    network_mode: host
+    profiles: ["tools"]
+    environment:
+      PARKON_MIGRATE_DATABASE_URL: ${PARKON_MIGRATE_DATABASE_URL}
+      PARKON_BOOTSTRAP_ADMIN_PASSWORD: ${PARKON_BOOTSTRAP_ADMIN_PASSWORD:-}
+
   api:
     build:
       context: ..
       args:
-        VERSION: dev
+        VERSION: ${PARKON_VERSION:-dev}
     command: ["api"]
     network_mode: host
     restart: unless-stopped
@@ -34,6 +49,7 @@ services:
       PARKON_HTTP_ADDR: ":8080"
       PARKON_DATABASE_URL: ${PARKON_DATABASE_URL}
       PARKON_REDIS_URL: ${PARKON_REDIS_URL}
+      PARKON_JWT_SEED: ${PARKON_JWT_SEED}
       PARKON_LOG_LEVEL: ${PARKON_LOG_LEVEL:-info}
     mem_limit: 256m
 
@@ -41,7 +57,7 @@ services:
     build:
       context: ..
       args:
-        VERSION: dev
+        VERSION: ${PARKON_VERSION:-dev}
     command: ["worker"]
     network_mode: host
     restart: unless-stopped

@@ -1,9 +1,10 @@
 // Command parkon adalah satu binary backend Park-On dengan beberapa mode:
 //
-//	parkon api      melayani app jukir, web admin, dan aplikasi pengguna
-//	parkon worker   menjalankan job latar (outbox, rekonsiliasi, partisi, ekspor)
-//	parkon migrate  menjalankan migrasi database (up | down | status)
-//	parkon version  mencetak versi
+//	parkon api               melayani app jukir, web admin, dan aplikasi pengguna
+//	parkon worker            menjalankan job latar (outbox, rekonsiliasi, partisi, ekspor)
+//	parkon migrate           menjalankan migrasi database (up | down | status)
+//	parkon bootstrap-tenant  membuat tenant + admin pertama
+//	parkon version           mencetak versi
 package main
 
 import (
@@ -16,11 +17,13 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // image distroless tidak punya data zona waktu
 
+	"github.com/bayuleo/park-on-backend/internal/platform/auth"
 	"github.com/bayuleo/park-on-backend/internal/platform/config"
 	"github.com/bayuleo/park-on-backend/internal/platform/db"
-	"github.com/bayuleo/park-on-backend/internal/platform/httpx"
 	"github.com/bayuleo/park-on-backend/internal/platform/logx"
+	"github.com/bayuleo/park-on-backend/internal/server"
 )
 
 // version diisi saat build: -ldflags "-X main.version=..."
@@ -28,21 +31,23 @@ var version = "dev"
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "pemakaian: parkon <api|worker|migrate|version>")
+		fmt.Fprintln(os.Stderr, "pemakaian: parkon <api|worker|migrate|bootstrap-tenant|version>")
 		os.Exit(2)
 	}
 	cmd := os.Args[1]
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	// Perintah yang tidak butuh konfigurasi API.
 	switch cmd {
 	case "version":
 		fmt.Println(version)
 		return
 	case "migrate":
-		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-		defer stop()
-		if err := runMigrate(ctx, os.Args[2:]); err != nil {
-			fmt.Fprintln(os.Stderr, "migrate:", err)
-			os.Exit(1)
-		}
+		exitOnErr("migrate", runMigrate(ctx, os.Args[2:]))
+		return
+	case "bootstrap-tenant":
+		exitOnErr("bootstrap-tenant", runBootstrap(ctx, os.Args[2:]))
 		return
 	}
 
@@ -52,9 +57,6 @@ func main() {
 		os.Exit(1)
 	}
 	log := logx.New(os.Stdout, cfg.LogLevel, "parkon-"+cmd).With("env", cfg.Env, "version", version)
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	switch cmd {
 	case "api":
@@ -70,20 +72,30 @@ func main() {
 	}
 }
 
+func exitOnErr(what string, err error) {
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "%s: %v\n", what, err)
+		os.Exit(1)
+	}
+}
+
 func runAPI(ctx context.Context, cfg config.Config, log *slog.Logger) error {
-	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if cfg.JWTSeed == "" {
+		return errors.New("PARKON_JWT_SEED wajib diisi untuk api (dibuat otomatis oleh scripts/dev-server-up.sh)")
+	}
+	iss, err := auth.NewIssuer(cfg.JWTSeed, cfg.AccessTokenTTL)
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
-
-	mux := http.NewServeMux()
-	httpx.RegisterHealth(mux, pool, version)
-	// Modul mendaftarkan route-nya di sini, mis. registry.RegisterRoutes(mux, deps).
+	d, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpx.Chain(mux, httpx.WithRequestID, httpx.Recover(log), httpx.AccessLog(log)),
+		Handler:           server.New(log, d, iss, version),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -115,11 +127,11 @@ func runAPI(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 // Di S2, worker diganti River (antrian job di PostgreSQL) untuk outbox,
 // rekonsiliasi harian, pembuatan partisi bulanan, auto-checkout, dan ekspor.
 func runWorker(ctx context.Context, cfg config.Config, log *slog.Logger) error {
-	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	d, err := db.Open(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
+	defer d.Close()
 
 	log.Info("worker berjalan")
 	t := time.NewTicker(time.Minute)
@@ -130,7 +142,7 @@ func runWorker(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 			log.Info("worker berhenti")
 			return nil
 		case <-t.C:
-			if err := pool.Ping(ctx); err != nil {
+			if err := d.Ping(ctx); err != nil {
 				log.Warn("database tidak terjangkau", "err", err)
 			}
 		}

@@ -24,5 +24,8 @@ BEGIN
   END LOOP;
 END $$;
 
+-- Fungsi bantu dan fungsi SECURITY DEFINER login/enrollment.
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA app, iam TO parkon_app;
+
 -- Ledger dan audit log append-only: tidak ada UPDATE untuk aplikasi.
 REVOKE UPDATE ON wallet.ledger_entry, audit.log FROM parkon_app;

@@ -10,7 +10,7 @@ PG_DB        ?= parkon_dev
 VERSION      ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
 .PHONY: tidy fmt vet test test-db boundaries build run-api run-worker \
-        dev-migrate dev-roles dev-smoke dev-up dev-down dev-logs
+        dev-migrate dev-roles dev-smoke dev-bootstrap dev-up dev-down dev-logs
 
 ## --- pengembangan (butuh Go) ---
 
@@ -58,6 +58,13 @@ dev-roles:
 dev-smoke:
 	docker compose -f $(PARKON_DEV)/docker-compose.yml exec -T $(PG_SERVICE) \
 	  psql -U $(PG_USER) -d $(PG_DB) -f - < db/tests/rls_smoke.sql
+
+# Membuat tenant + admin pertama. Contoh:
+#   PARKON_BOOTSTRAP_ADMIN_PASSWORD='...' make dev-bootstrap \
+#     ARGS='-code KMLG -slug kab-malang -name "Kabupaten Malang" -admin-name Bayu -admin-email bayu@contoh.id'
+dev-bootstrap:
+	@test -n "$$PARKON_BOOTSTRAP_ADMIN_PASSWORD" || (echo "PARKON_BOOTSTRAP_ADMIN_PASSWORD kosong" && exit 1)
+	$(COMPOSE) run --rm --build bootstrap $(ARGS)
 
 dev-up:
 	$(COMPOSE) up -d --build api worker

@@ -15,6 +15,8 @@ type Config struct {
 	HTTPAddr        string        // alamat listen API, mis. ":8080"
 	DatabaseURL     string        // koneksi role parkon_app (tunduk RLS)
 	RedisURL        string        // belum dipakai di skeleton
+	JWTSeed         string        // seed Ed25519 base64 untuk token akses (wajib untuk api)
+	AccessTokenTTL  time.Duration // umur token akses
 	ShutdownTimeout time.Duration // batas waktu graceful shutdown
 	LogLevel        string        // debug | info | warn | error
 }
@@ -29,6 +31,7 @@ func Load(getenv func(string) string) (Config, error) {
 		HTTPAddr:    withDefault(getenv("PARKON_HTTP_ADDR"), ":8080"),
 		DatabaseURL: getenv("PARKON_DATABASE_URL"),
 		RedisURL:    getenv("PARKON_REDIS_URL"),
+		JWTSeed:     getenv("PARKON_JWT_SEED"),
 		LogLevel:    withDefault(getenv("PARKON_LOG_LEVEL"), "info"),
 	}
 
@@ -38,6 +41,13 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("PARKON_SHUTDOWN_TIMEOUT_SECONDS tidak valid: %q", timeout)
 	}
 	c.ShutdownTimeout = time.Duration(secs) * time.Second
+
+	ttl := withDefault(getenv("PARKON_ACCESS_TOKEN_MINUTES"), "15")
+	mins, err := strconv.Atoi(ttl)
+	if err != nil || mins < 1 || mins > 120 {
+		return Config{}, fmt.Errorf("PARKON_ACCESS_TOKEN_MINUTES harus 1-120: %q", ttl)
+	}
+	c.AccessTokenTTL = time.Duration(mins) * time.Minute
 
 	switch c.Env {
 	case "dev", "staging", "production":
