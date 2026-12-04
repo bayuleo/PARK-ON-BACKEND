@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Park-On Backend API
-  version: 0.3.0
+  version: 0.3.1
   description: |
     Kontrak API backend Park-On (in-house). Spec ini sumber kebenaran: client Flutter
     (app jukir) dan Next.js (web admin) digenerate dari sini, dan handler Go mengikutinya.
@@ -425,7 +425,15 @@ paths:
       parameters:
         - { name: date, in: query, required: true, schema: { type: string, format: date } }
       responses:
-        "200": { description: OK }
+        "200":
+          description: Presensi yang clock-in pada tanggal itu, urut waktu clock-in
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/AttendanceRow" } }
+        "400": { description: "Format tanggal salah (`invalid_date`)", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 
   /v1/admin/tariffs:
     get:
@@ -740,6 +748,19 @@ components:
         shift_end: { type: string, example: "14:00" }
         valid_from: { type: string, format: date }
         valid_to: { type: [string, "null"], format: date }
+
+    AttendanceRow:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        employee_id: { type: string, format: uuid }
+        employee_name: { type: string }
+        location_id: { type: string, format: uuid }
+        clock_in_at: { type: string, format: date-time }
+        clock_out_at: { type: [string, "null"], format: date-time, description: Kosong = masih bertugas }
+        distance_m: { type: [integer, "null"], description: Jarak ke titik lokasi saat clock-in (meter) }
+        within_radius: { type: boolean, description: "Clock-in di dalam radius lokasi (false hanya jika kebijakan tenant mengizinkan clock-in di luar radius)" }
+        auto_closed: { type: boolean, description: Ditutup otomatis oleh sistem karena lupa clock-out }
 
     TariffPlanInput:
       type: object
