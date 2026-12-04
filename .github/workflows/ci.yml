@@ -28,6 +28,7 @@ jobs:
       OWNER_URL: postgres://postgres:postgres@localhost:5432/parkon_ci?sslmode=disable
       PARKON_MIGRATE_DATABASE_URL: postgres://postgres:postgres@localhost:5432/parkon_ci?sslmode=disable
       PARKON_TEST_DATABASE_URL: postgres://parkon_app:ci@localhost:5432/parkon_ci?sslmode=disable
+      PARKON_TEST_OWNER_DATABASE_URL: postgres://postgres:postgres@localhost:5432/parkon_ci?sslmode=disable
 
     steps:
       - uses: actions/checkout@v4
@@ -71,7 +72,7 @@ jobs:
           psql "$OWNER_URL" -v ON_ERROR_STOP=1 -v app_password=ci -f db/setup_roles.sql
 
       - name: go test
-        run: go test -count=1 ./...
+        run: go test -count=1 -v -run 'TestS1EndToEnd|TestTenantSetting' ./internal/server/... ./internal/platform/db/... && go test -count=1 ./...
 
 
   docker:

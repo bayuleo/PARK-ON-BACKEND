@@ -14,8 +14,9 @@ INSERT INTO org.location (id, tenant_id, area_group_id, code, name, kind) VALUES
    '00000000-0000-7000-8000-0000000000a1', 'LOC-A', 'Area A', 'tju');
 INSERT INTO org.location (tenant_id, code, name, kind) VALUES
   ('00000000-0000-7000-8000-000000000002', 'LOC-BATU', 'Alun-alun Batu', 'tju');
-INSERT INTO iam.device (id, tenant_id, label) VALUES
-  ('00000000-0000-7000-8000-0000000000d1', '00000000-0000-7000-8000-000000000001', 'HP Jukir 1');
+INSERT INTO iam.device (id, tenant_id, label, status, public_key) VALUES
+  ('00000000-0000-7000-8000-0000000000d1', '00000000-0000-7000-8000-000000000001', 'HP Jukir 1',
+   'active', decode(repeat('00', 32), 'hex'));
 INSERT INTO workforce.employee (id, tenant_id, full_name) VALUES
   ('00000000-0000-7000-8000-0000000000e1', '00000000-0000-7000-8000-000000000001', 'Jukir Satu');
 
@@ -110,6 +111,32 @@ SELECT pg_temp.must_fail('format plat salah', $s$
   VALUES (uuidv7(), '00000000-0000-7000-8000-000000000001', '1234', 'motor', 'p',
     '00000000-0000-7000-8000-0000000000e1', '00000000-0000-7000-8000-0000000000b1',
     '00000000-0000-7000-8000-0000000000d1') $s$);
+
+-- 6. S1: pengguna hanya melihat keanggotaannya sendiri saat login (tanpa tenant)
+RESET ROLE;
+INSERT INTO iam.app_user (id, email, full_name) VALUES
+  ('00000000-0000-7000-8000-00000000aa01', 'a@example.com', 'A'),
+  ('00000000-0000-7000-8000-00000000aa02', 'b@example.com', 'B');
+INSERT INTO iam.membership (user_id, tenant_id, role) VALUES
+  ('00000000-0000-7000-8000-00000000aa01', '00000000-0000-7000-8000-000000000001', 'tenant_admin'),
+  ('00000000-0000-7000-8000-00000000aa01', '00000000-0000-7000-8000-000000000002', 'finance'),
+  ('00000000-0000-7000-8000-00000000aa02', '00000000-0000-7000-8000-000000000002', 'jukir');
+SET LOCAL ROLE parkon_app;
+SELECT set_config('app.tenant_id', '', true);
+SELECT set_config('app.user_id', '00000000-0000-7000-8000-00000000aa01', true);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM iam.membership) <> 2 THEN
+    RAISE EXCEPTION 'GAGAL: pengguna harus melihat tepat 2 keanggotaannya sendiri';
+  END IF;
+END $$;
+SELECT set_config('app.user_id', '', true);
+
+-- 7. Fungsi enrollment hanya mengembalikan perangkat aktif
+DO $$ BEGIN
+  IF iam.active_device_tenant('00000000-0000-7000-8000-0000000000d1') <> '00000000-0000-7000-8000-000000000001' THEN
+    RAISE EXCEPTION 'GAGAL: active_device_tenant';
+  END IF;
+END $$;
 
 ROLLBACK;
 \echo 'rls_smoke: semua uji lolos'

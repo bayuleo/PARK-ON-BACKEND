@@ -23,7 +23,11 @@ Bahasa dokumentasi dan komentar kode: Indonesia. Nama identifier kode: Inggris.
 - Modular monolith Go. Satu binary `parkon` dengan mode `api`, `worker`, `migrate`.
 - Setiap modul di `internal/<modul>` memiliki satu schema PostgreSQL dengan nama sama.
 - **Batas modul:** modul hanya membaca/menulis schema miliknya. Butuh data modul lain → panggil API publik paket modul itu. Dilarang mengimpor `internal/<modul-lain>/store`. Dicek oleh `scripts/check-module-boundaries.sh` di CI.
-- `internal/platform` berisi infrastruktur bersama (config, db, httpx, logx, tenant), bukan logika bisnis.
+- `internal/platform` berisi infrastruktur bersama (auth, config, db, dbx, geo, httpx, ids, logx, tenant), bukan logika bisnis.
+- Modul bergantung pada interface `internal/platform/dbx`, bukan driver. Hanya `internal/platform/db` yang boleh mengimpor pgx.
+- Fungsi lintas modul yang harus ikut transaksi pemanggil menerima `dbx.Tx` (contoh: `iam.CreateAccount`, `org.LocationInTx`, `org.Policy`).
+- Penolakan yang diharapkan dikembalikan sebagai `*httpx.APIError` (`httpx.Unprocessable`, `httpx.Conflict`, ...); error lain menjadi 500 dan dicatat di log.
+- Saat scan UUID ke `string`, cast di SQL (`id::text`) supaya tidak bergantung pada perilaku driver.
 - Routing memakai `http.ServeMux` standar. Jangan menambah framework HTTP tanpa keputusan tertulis.
 
 ## Database
@@ -55,6 +59,14 @@ PARKON_TEST_DATABASE_URL=... make test-db   # test dengan PostgreSQL asli
 ```
 
 Dev server kantor: lihat README bagian "Dev server kantor".
+
+## Autentikasi
+
+- Token akses JWT EdDSA 15 menit (`PARKON_JWT_SEED`), refresh token acak 30 hari disimpan sebagai hash dan dirotasi setiap dipakai.
+- Password: PBKDF2-SHA256 600.000 iterasi (library standar). Terkunci 15 menit setelah 5 kali salah (Manual V2).
+- Web admin login dengan email/nomor HP; app jukir login dengan nomor HP di perangkat terdaftar (`/v1/field/login`). Akun jukir tidak bisa login ke web admin.
+- Perangkat jukir: admin membuat perangkat (kode enrollment 24 jam, sekali pakai) -> app mengirim kode + kunci publik Ed25519.
+- Pencarian sebelum tenant diketahui memakai fungsi SECURITY DEFINER yang sempit (`iam.device_by_enrollment`, `iam.active_device_tenant`) dan policy `membership_self_read`, bukan role yang melewati RLS.
 
 ## Keamanan
 

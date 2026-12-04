@@ -56,7 +56,15 @@ EOF
 else
   step "Memakai $ENV_FILE yang sudah ada"
 fi
+# Kunci penandatangan token akses (S1). Ditambahkan sekali; mengganti nilainya
+# membuat semua token akses lama tidak berlaku.
+if ! grep -q '^PARKON_JWT_SEED=' "$ENV_FILE"; then
+  step "Menambahkan PARKON_JWT_SEED ke $ENV_FILE"
+  printf 'PARKON_JWT_SEED=%s\n' "$(python3 -c 'import os,base64;print(base64.b64encode(os.urandom(32)).decode())')" >> "$ENV_FILE"
+fi
 set -a; . "$ENV_FILE"; set +a
+PARKON_VERSION="$(git rev-parse --short HEAD 2>/dev/null || echo dev)"
+export PARKON_VERSION
 
 step "Migrasi database (build image pertama kali bisa beberapa menit)"
 "${APP_COMPOSE[@]}" run --rm --build migrate
@@ -70,8 +78,10 @@ smoke="$("${PG_COMPOSE[@]}" exec -T "$PG_SERVICE" psql -q -U "$PG_USER" -d "$PG_
   -v ON_ERROR_STOP=1 -f - < db/tests/rls_smoke.sql 2>&1)" || { echo "$smoke"; die "uji skema gagal"; }
 echo "$smoke" | grep -E 'OK ditolak|lolos' | sed -E 's/^psql:[^ ]+ NOTICE: +//'
 
-step "Menjalankan api + worker"
-"${APP_COMPOSE[@]}" up -d --build api worker
+step "Menjalankan api + worker (versi $PARKON_VERSION)"
+# Container dari versi script sebelumnya (project "deploy") dihentikan dulu.
+docker compose -p deploy -f deploy/compose.dev.yml --env-file "$ENV_FILE" down --remove-orphans >/dev/null 2>&1 || true
+"${APP_COMPOSE[@]}" up -d --build --remove-orphans api worker
 
 step "Menunggu /readyz"
 for _ in $(seq 1 30); do
@@ -79,6 +89,7 @@ for _ in $(seq 1 30); do
     echo "$out"
     "${APP_COMPOSE[@]}" ps
     printf '\nSELESAI. API: http://192.168.100.37:8080/healthz\n'
+    curl -fsS http://127.0.0.1:8080/healthz; echo
     exit 0
   fi
   sleep 2
