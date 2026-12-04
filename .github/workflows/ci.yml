@@ -63,7 +63,12 @@ jobs:
         run: psql "$OWNER_URL" -v ON_ERROR_STOP=1 -v app_password=ci -f db/setup_roles.sql
 
       - name: uji skema (RLS, idempotensi, append-only)
-        run: psql "$OWNER_URL" -v ON_ERROR_STOP=1 -f db/tests/rls_smoke.sql
+        run: |
+          # Simulasikan database dev yang sudah berisi tenant asli: uji skema tidak boleh bentrok.
+          psql "$OWNER_URL" -v ON_ERROR_STOP=1 -c "INSERT INTO org.tenant (code, slug, name) VALUES ('KMLG', 'kab-malang', 'Kabupaten Malang'), ('BATU', 'kota-batu', 'Kota Batu')"
+          psql "$OWNER_URL" -v ON_ERROR_STOP=1 -f db/tests/rls_smoke.sql
+          psql "$OWNER_URL" -v ON_ERROR_STOP=1 -f db/tests/rls_smoke.sql
+          psql "$OWNER_URL" -v ON_ERROR_STOP=1 -c "DELETE FROM org.tenant WHERE code IN ('KMLG', 'BATU')"
 
       - name: migrasi down lalu up lagi
         run: |
