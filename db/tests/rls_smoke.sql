@@ -1,19 +1,21 @@
 -- Uji perilaku skema: RLS, idempotensi, append-only, exclusion, normalisasi plat.
 -- Dijalankan oleh pemilik database setelah migrasi + setup_roles.sql.
 -- Semua di dalam satu transaksi yang di-rollback, jadi aman diulang.
+-- Data uji memakai kode tenant ZSM*, slug zz-smoke-* dan email @parkon.invalid supaya
+-- tidak bentrok dengan data asli di database dev (mis. tenant KMLG).
 \set ON_ERROR_STOP 1
 BEGIN;
 
 INSERT INTO org.tenant (id, code, slug, name, status) VALUES
-  ('00000000-0000-7000-8000-000000000001', 'KMLG', 'kab-malang', 'Kabupaten Malang', 'active'),
-  ('00000000-0000-7000-8000-000000000002', 'BATU', 'kota-batu',  'Kota Batu',        'active');
+  ('00000000-0000-7000-8000-000000000001', 'ZSM1', 'zz-smoke-satu', 'Uji Smoke 1', 'active'),
+  ('00000000-0000-7000-8000-000000000002', 'ZSM2', 'zz-smoke-dua',  'Uji Smoke 2',        'active');
 INSERT INTO org.area_group (id, tenant_id, code, name) VALUES
   ('00000000-0000-7000-8000-0000000000a1', '00000000-0000-7000-8000-000000000001', 'KEPANJEN', 'Kepanjen');
 INSERT INTO org.location (id, tenant_id, area_group_id, code, name, kind) VALUES
   ('00000000-0000-7000-8000-0000000000b1', '00000000-0000-7000-8000-000000000001',
    '00000000-0000-7000-8000-0000000000a1', 'LOC-A', 'Area A', 'tju');
 INSERT INTO org.location (tenant_id, code, name, kind) VALUES
-  ('00000000-0000-7000-8000-000000000002', 'LOC-BATU', 'Alun-alun Batu', 'tju');
+  ('00000000-0000-7000-8000-000000000002', 'LOC-SMOKE-2', 'Lokasi uji 2', 'tju');
 INSERT INTO iam.device (id, tenant_id, label, status, public_key) VALUES
   ('00000000-0000-7000-8000-0000000000d1', '00000000-0000-7000-8000-000000000001', 'HP Jukir 1',
    'active', decode(repeat('00', 32), 'hex'));
@@ -115,8 +117,8 @@ SELECT pg_temp.must_fail('format plat salah', $s$
 -- 6. S1: pengguna hanya melihat keanggotaannya sendiri saat login (tanpa tenant)
 RESET ROLE;
 INSERT INTO iam.app_user (id, email, full_name) VALUES
-  ('00000000-0000-7000-8000-00000000aa01', 'a@example.com', 'A'),
-  ('00000000-0000-7000-8000-00000000aa02', 'b@example.com', 'B');
+  ('00000000-0000-7000-8000-00000000aa01', 'smoke-a@parkon.invalid', 'A'),
+  ('00000000-0000-7000-8000-00000000aa02', 'smoke-b@parkon.invalid', 'B');
 INSERT INTO iam.membership (user_id, tenant_id, role) VALUES
   ('00000000-0000-7000-8000-00000000aa01', '00000000-0000-7000-8000-000000000001', 'tenant_admin'),
   ('00000000-0000-7000-8000-00000000aa01', '00000000-0000-7000-8000-000000000002', 'finance'),
