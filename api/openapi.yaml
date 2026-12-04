@@ -1,0 +1,234 @@
+openapi: 3.1.0
+info:
+  title: Park-On Backend API
+  version: 0.1.0
+  description: |
+    Kontrak API backend Park-On (in-house). Spec ini sumber kebenaran: client Flutter
+    (app jukir) dan Next.js (web admin) digenerate dari sini, dan handler Go mengikutinya.
+
+    Tiga kelompok:
+    - `/v1/field` untuk HP jukir: token perangkat + penempatan aktif + presensi.
+    - `/v1/admin` untuk web admin: peran tenant (belum ditulis di v0.1).
+    - `/v1/me` untuk aplikasi pengguna: login OTP nomor HP (tahap 2, belum ditulis).
+
+    Setiap perintah dari HP membawa `client_txn_id` (UUIDv7 dibuat di HP). Mengirim ulang
+    perintah dengan `client_txn_id` yang sama selalu mengembalikan balasan yang sama,
+    tanpa memproses dua kali.
+servers:
+  - url: http://192.168.100.37:8080
+    description: Dev server kantor Kepanjen (hanya jaringan kantor)
+tags:
+  - name: health
+  - name: field
+security:
+  - deviceToken: []
+
+paths:
+  /healthz:
+    get:
+      tags: [health]
+      summary: Proses hidup
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  version: { type: string }
+  /readyz:
+    get:
+      tags: [health]
+      summary: Database terjangkau
+      security: []
+      responses:
+        "200": { description: Siap }
+        "503":
+          description: Database tidak terjangkau
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/field/vehicles:
+    post:
+      tags: [field]
+      summary: Daftarkan kendaraan (input dan validasi plat oleh petugas)
+      description: |
+        Wajib online, karena server harus memastikan plat belum terdaftar.
+        Jika plat sudah terdaftar, balasan 409 `plate_taken` dan app jukir mengarahkan ke admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterVehicleRequest" }
+      responses:
+        "201":
+          description: Kendaraan terdaftar
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vehicle" }
+        "200":
+          description: Perintah yang sama sudah diproses sebelumnya (balasan diulang)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vehicle" }
+        "409":
+          description: "Plat sudah terdaftar (`plate_taken`)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: "Format plat tidak valid (`invalid_plate`)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/field/taps:
+    post:
+      tags: [field]
+      summary: Tap In / Tap Out kartu RFID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TapRequest" }
+      responses:
+        "200":
+          description: |
+            Diproses. Hasil ada di `outcome`: diterima, saldo kurang, atau kartu diblokir.
+            Penolakan bisnis tetap 200 supaya app jukir tidak mengulang perintah.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TapResult" }
+
+  /v1/field/sync:
+    post:
+      tags: [field]
+      summary: Kirim antrian perintah offline per batch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [commands]
+              properties:
+                commands:
+                  type: array
+                  maxItems: 200
+                  items: { $ref: "#/components/schemas/SyncCommand" }
+      responses:
+        "200":
+          description: Satu hasil per perintah, urutan sama dengan kiriman
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        client_txn_id: { type: string, format: uuid }
+                        status: { type: string, enum: [applied, rejected, exception] }
+                        result: { type: object }
+
+components:
+  securitySchemes:
+    deviceToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token perangkat jukir terdaftar (iam.device), berumur 15 menit.
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, example: plate_taken }
+        message: { type: string }
+        request_id: { type: string }
+
+    VehicleType:
+      type: string
+      enum: [motor, mobil, truk_bus]
+
+    RegisterVehicleRequest:
+      type: object
+      required: [client_txn_id, vehicle_id, location_id, plate, vehicle_type, photo_key, occurred_at]
+      properties:
+        client_txn_id: { type: string, format: uuid }
+        vehicle_id:
+          type: string
+          format: uuid
+          description: UUIDv7 dibuat di HP, menjadi ID kendaraan
+        location_id: { type: string, format: uuid }
+        plate:
+          type: string
+          example: N 1234 AB
+          description: Seperti diketik petugas; server menormalkan menjadi N1234AB
+        vehicle_type: { $ref: "#/components/schemas/VehicleType" }
+        photo_key:
+          type: string
+          description: Kunci objek foto kendaraan + plat yang sudah diunggah
+        owner_phone:
+          type: string
+          description: Opsional, format E.164
+          example: "+6281234567890"
+        occurred_at: { type: string, format: date-time }
+
+    Vehicle:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        plate_no: { type: string, example: N1234AB }
+        vehicle_type: { $ref: "#/components/schemas/VehicleType" }
+        status: { type: string, enum: [active, disputed, inactive] }
+
+    TapRequest:
+      type: object
+      required: [client_txn_id, direction, card_uid, location_id, occurred_at]
+      properties:
+        client_txn_id: { type: string, format: uuid }
+        direction: { type: string, enum: [in, out] }
+        card_uid:
+          type: string
+          pattern: "^[0-9A-F]{8,20}$"
+        location_id: { type: string, format: uuid }
+        occurred_at: { type: string, format: date-time }
+        offline_decision:
+          type: string
+          enum: [accepted, rejected]
+          description: Diisi jika HP memutuskan sendiri saat offline (dikirim lewat /sync)
+
+    TapResult:
+      type: object
+      required: [outcome]
+      properties:
+        outcome:
+          type: string
+          enum: [accepted, insufficient_balance, card_blocked, card_unknown, no_active_session]
+        session_id: { type: string, format: uuid }
+        plate_no: { type: string }
+        charged_amount:
+          type: integer
+          format: int64
+          description: Rupiah. 0 jika gratis karena periode lintas area masih berlaku
+        balance_after: { type: integer, format: int64 }
+        entitlement_until: { type: string, format: date-time }
+
+    SyncCommand:
+      type: object
+      required: [client_txn_id, command, occurred_at, payload]
+      properties:
+        client_txn_id: { type: string, format: uuid }
+        command:
+          type: string
+          enum: [tap_in, tap_out, topup_cash, cash_sale, clock_in, clock_out, issue_ticket, scan_ticket]
+        occurred_at: { type: string, format: date-time }
+        payload: { type: object }
